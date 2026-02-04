@@ -1,7 +1,8 @@
-from http.server import BaseHTTPRequestHandler
-import json
+from flask import Flask, request, jsonify
 import os
 import google.generativeai as genai
+
+app = Flask(__name__)
 
 # Configure Gemini
 GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY", "")
@@ -61,50 +62,23 @@ Guidelines:
 - Use a friendly, conversational tone
 """
 
-class handler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        try:
-            content_length = int(self.headers['Content-Length'])
-            post_data = self.rfile.read(content_length)
-            data = json.loads(post_data.decode('utf-8'))
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    try:
+        data = request.get_json()
+        user_message = data.get("message", "")
 
-            user_message = data.get('message', '')
+        if not user_message.strip():
+            return jsonify({"error": "Message cannot be empty"}), 400
 
-            if not user_message.strip():
-                self.send_error(400, "Message cannot be empty")
-                return
+        model = genai.GenerativeModel("gemini-1.5-flash")
+        full_prompt = f"{SYSTEM_PROMPT}\n\nEmployee question: {user_message}"
+        response = model.generate_content(full_prompt)
 
-            # Use Gemini
-            model = genai.GenerativeModel('gemini-1.5-flash')
-            chat = model.start_chat(history=[])
+        return jsonify({
+            "answer": response.text,
+            "from": "Sarah from HR"
+        })
 
-            full_prompt = f"{SYSTEM_PROMPT}\n\nEmployee question: {user_message}"
-            response = chat.send_message(full_prompt)
-
-            answer = response.text
-
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-
-            self.wfile.write(json.dumps({
-                'answer': answer,
-                'from': 'Sarah from HR'
-            }).encode())
-
-        except Exception as e:
-            self.send_response(500)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                'error': str(e)
-            }).encode())
-
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-        self.end_headers()
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
